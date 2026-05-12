@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": false,
   "description": "Beauty Diagram CLI — beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
+  "license": "Apache-2.0",
   "bin": {
     "bd": "dist/index.js"
   },
@@ -10,7 +11,8 @@
   "type": "module",
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
