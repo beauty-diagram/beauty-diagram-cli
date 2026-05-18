@@ -16,6 +16,11 @@ export type ApiError = {
   message: string;
   signUpUrl?: string;
   upgradeUrl?: string;
+  // Tier-gating fields (THEME_TIER_REQUIRED / ANIMATION_TIER_REQUIRED)
+  theme?: string;
+  animation?: string;
+  required_tier?: string;
+  current_tier?: string;
 };
 
 function pickString(value: unknown): string | undefined {
@@ -25,17 +30,35 @@ function pickString(value: unknown): string | undefined {
 function extractApiError(parsed: unknown, status: number): ApiError {
   const obj = (parsed ?? {}) as {
     error?: string;
+    code?: string;
     message?: string;
     hints?: { signUpUrl?: unknown; upgradeUrl?: unknown };
+    // Tier-gating fields
+    theme?: unknown;
+    animation?: unknown;
+    required_tier?: unknown;
+    current_tier?: unknown;
+    upgrade_url?: unknown;
   };
   const signUpUrl = pickString(obj.hints?.signUpUrl);
-  const upgradeUrl = pickString(obj.hints?.upgradeUrl);
+  // upgrade_url may come as top-level (new tier-gating 403s) or nested in hints
+  const upgradeUrl = pickString(obj.upgrade_url) ?? pickString(obj.hints?.upgradeUrl);
+  const theme = pickString(obj.theme);
+  const animation = pickString(obj.animation);
+  const required_tier = pickString(obj.required_tier);
+  const current_tier = pickString(obj.current_tier);
+  // Prefer explicit "code" field (UPPER_SNAKE) but fall back to "error" field
+  const code = pickString(obj.code) ?? pickString(obj.error) ?? "http_error";
   return {
     status,
-    code: obj.error ?? "http_error",
+    code,
     message: obj.message ?? `HTTP ${status}`,
     ...(signUpUrl ? { signUpUrl } : {}),
     ...(upgradeUrl ? { upgradeUrl } : {}),
+    ...(theme ? { theme } : {}),
+    ...(animation ? { animation } : {}),
+    ...(required_tier ? { required_tier } : {}),
+    ...(current_tier ? { current_tier } : {}),
   };
 }
 

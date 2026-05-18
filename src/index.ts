@@ -136,13 +136,41 @@ main(process.argv.slice(2))
   })
   .catch((err) => {
     if (isApiError(err)) {
-      process.stderr.write(`error: ${err.apiError.code} (HTTP ${err.apiError.status})\n`);
-      process.stderr.write(`  ${err.apiError.message}\n`);
-      if (err.apiError.signUpUrl) {
-        process.stderr.write(`  Sign up: ${err.apiError.signUpUrl}\n`);
+      const ae = err.apiError;
+
+      // Tier-gating: theme locked by plan
+      if (ae.status === 403 && ae.code === "THEME_TIER_REQUIRED") {
+        const upgradeUrl = ae.upgradeUrl ?? "https://www.beauty-diagram.com/pricing";
+        process.stderr.write(
+          `Error: theme '${ae.theme}' requires ${ae.required_tier} plan. Your token is on ${ae.current_tier}.\n`,
+        );
+        process.stderr.write(`  - Upgrade: ${upgradeUrl}\n`);
+        process.stderr.write(`  - Or run \`bd themes\` to see which themes your plan can use.\n`);
+        process.exitCode = 4;
+        return;
       }
-      if (err.apiError.upgradeUrl) {
-        process.stderr.write(`  Upgrade: ${err.apiError.upgradeUrl}\n`);
+
+      // Tier-gating: animation style locked by plan
+      if (ae.status === 403 && ae.code === "ANIMATION_TIER_REQUIRED") {
+        const upgradeUrl = ae.upgradeUrl ?? "https://www.beauty-diagram.com/pricing";
+        process.stderr.write(
+          `Error: animation '${ae.animation}' requires ${ae.required_tier} plan. Your token is on ${ae.current_tier}.\n`,
+        );
+        process.stderr.write(
+          `  - Note: animation only affects gif/webm exports; svg/png ignore animation tier.\n`,
+        );
+        process.stderr.write(`  - Upgrade: ${upgradeUrl}\n`);
+        process.exitCode = 4;
+        return;
+      }
+
+      process.stderr.write(`error: ${ae.code} (HTTP ${ae.status})\n`);
+      process.stderr.write(`  ${ae.message}\n`);
+      if (ae.signUpUrl) {
+        process.stderr.write(`  Sign up: ${ae.signUpUrl}\n`);
+      }
+      if (ae.upgradeUrl) {
+        process.stderr.write(`  Upgrade: ${ae.upgradeUrl}\n`);
       }
     } else if (err instanceof Error) {
       process.stderr.write(`error: ${err.message}\n`);
