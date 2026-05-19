@@ -157,7 +157,7 @@ main(process.argv.slice(2))
           `Error: animation '${ae.animation}' requires ${ae.required_tier} plan. Your token is on ${ae.current_tier}.\n`,
         );
         process.stderr.write(
-          `  - Note: animation only affects gif/webm exports; svg/png ignore animation tier.\n`,
+          `  - Animation tier gates all export formats. Pick a Free-tier animation (none, subtle) or upgrade.\n`,
         );
         process.stderr.write(`  - Upgrade: ${upgradeUrl}\n`);
         process.exitCode = 4;
