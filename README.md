@@ -2,7 +2,7 @@
 
 Beauty Diagram command-line interface — `bd`.
 
-Render Mermaid / PlantUML to presentation-ready SVG, share a public link, or run
+Render Mermaid / PlantUML into sleek, modern visuals, share a public link, or run
 AI refinements straight from the terminal. Talks to the public API at
 `https://api.beauty-diagram.com/v1/*` (or any URL you set via `--base-url`).
 
