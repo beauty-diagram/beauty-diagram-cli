@@ -79,20 +79,20 @@ If your file's first lines are `bd:` directives, the CLI honors them (and strips
 
 ```bash
 $ cat flow.mmd
-%% bd:theme=memphis
+%% bd:theme=classic
 %% bd:bg=transparent
 flowchart LR
   A --> B
 
 $ bd beautify flow.mmd
-# renders with theme=memphis and bg=transparent
+# renders with theme=classic and bg=transparent
 ```
 
 CLI flags override directives:
 
 ```bash
 $ bd beautify flow.mmd --theme=modern
-# renders with theme=modern (overrides %% bd:theme=memphis in source)
+# renders with theme=modern (overrides %% bd:theme=classic in source)
 ```
 
 Supported keys: `theme`, `bg`. For PlantUML, use `' bd:KEY=VALUE` instead.

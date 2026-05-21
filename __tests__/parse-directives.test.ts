@@ -12,16 +12,16 @@ describe("parseDirectives — mermaid", () => {
   });
 
   it("parses a single theme directive", () => {
-    const source = "%% bd:theme=memphis\nflowchart LR\n  A --> B\n";
+    const source = "%% bd:theme=classic\nflowchart LR\n  A --> B\n";
     const result = parseDirectives("mermaid", source);
-    expect(result.overrides).toEqual({ theme: "memphis" });
+    expect(result.overrides).toEqual({ theme: "classic" });
     expect(result.source).toBe("flowchart LR\n  A --> B\n");
   });
 
   it("parses theme + bg, two directive lines", () => {
-    const source = "%% bd:theme=memphis\n%% bd:bg=transparent\nflowchart LR\n  A --> B\n";
+    const source = "%% bd:theme=classic\n%% bd:bg=transparent\nflowchart LR\n  A --> B\n";
     const result = parseDirectives("mermaid", source);
-    expect(result.overrides).toEqual({ theme: "memphis", bg: "transparent" });
+    expect(result.overrides).toEqual({ theme: "classic", bg: "transparent" });
     expect(result.source).toBe("flowchart LR\n  A --> B\n");
   });
 
@@ -112,8 +112,8 @@ describe("parseDirectives — plantuml", () => {
 
 describe("parseDirectives — value formats", () => {
   it("accepts hyphenated theme values", () => {
-    const source = "%% bd:theme=memphis-dark\nflowchart LR\n";
+    const source = "%% bd:theme=classic-dark\nflowchart LR\n";
     const result = parseDirectives("mermaid", source);
-    expect(result.overrides.theme).toBe("memphis-dark");
+    expect(result.overrides.theme).toBe("classic-dark");
   });
 });
