@@ -36,6 +36,7 @@ export type ExportOpts = {
   sourceFormat: SourceFormat;
   format: OutputFormat;
   theme?: string;
+  bg?: string;
   quality?: ExportQuality;
 };
 
@@ -52,6 +53,7 @@ export function buildExportRequest(opts: ExportOpts): Record<string, unknown> {
     sourceFormat: opts.sourceFormat,
     format: opts.format,
     ...(opts.theme ? { theme: opts.theme } : {}),
+    ...(opts.bg === "transparent" ? { bg: opts.bg } : {}),
     ...(opts.format === "png" && opts.quality
       ? { scale: QUALITY_SCALE[opts.quality] }
       : {}),

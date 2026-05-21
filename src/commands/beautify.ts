@@ -8,6 +8,7 @@ import {
   readSourceFromFileOrStdin,
   writeOutput,
 } from "../lib/io.js";
+import { parseDirectives } from "../lib/parse-directives.js";
 
 type BeautifyResponse = {
   ok: true;
@@ -28,15 +29,23 @@ export async function runBeautifyCommand(argv: string[]): Promise<number> {
   const cfg = resolveConfig(getStringFlag(parsed, "api-key"), getStringFlag(parsed, "base-url"));
   const client = new ApiClient(cfg.baseUrl, cfg.apiKey);
 
-  const source = readSourceFromFileOrStdin(file);
+  const rawSource = readSourceFromFileOrStdin(file);
   const sourceFormat = inferFormatFromPath(file, getStringFlag(parsed, "format"));
-  const theme = getStringFlag(parsed, "theme");
+  const directives = parseDirectives(sourceFormat, rawSource);
+  const source = directives.source;
   const out = getStringFlag(parsed, "out");
+
+  // CLI flag wins, then directive, then undefined (server uses default).
+  const theme = getStringFlag(parsed, "theme") ?? directives.overrides.theme;
+  const bg = getStringFlag(parsed, "bg") ?? directives.overrides.bg;
+  const bgQueryParam = bg === "transparent" ? "&bg=transparent" : "";
+  void bgQueryParam; // bg is forwarded via request body for beautify endpoint
 
   const res = await client.postJson<BeautifyResponse>("/v1/beautify", {
     source,
     sourceFormat,
     ...(theme ? { theme } : {}),
+    ...(bg === "transparent" ? { bg } : {}),
   });
 
   writeOutput(res.svg, out);

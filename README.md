@@ -73,6 +73,37 @@ pointing at the upgrade path. CJK labels in PNGs render as tofu boxes today
 - Pass `--out -` to write to stdout (binary bytes for PNG; safe to redirect to a file).
 - File-extension hints set the source format: `.mmd`/`.mermaid` → mermaid, `.puml`/`.plantuml`/`.pu` → plantuml. Override with `--source-format mermaid|plantuml`.
 
+### Source-level directives
+
+If your file's first lines are `bd:` directives, the CLI honors them (and strips them from the source before rendering):
+
+```bash
+$ cat flow.mmd
+%% bd:theme=memphis
+%% bd:bg=transparent
+flowchart LR
+  A --> B
+
+$ bd beautify flow.mmd
+# renders with theme=memphis and bg=transparent
+```
+
+CLI flags override directives:
+
+```bash
+$ bd beautify flow.mmd --theme=modern
+# renders with theme=modern (overrides %% bd:theme=memphis in source)
+```
+
+Supported keys: `theme`, `bg`. For PlantUML, use `' bd:KEY=VALUE` instead.
+
+Directive syntax rules:
+- One directive per line, at the very start of the file.
+- Blank lines between directives are tolerated.
+- The first non-directive, non-blank line ends the directive block.
+- Unknown keys are silently ignored (forward-compatible).
+- `bg=transparent` maps to a transparent-background render; other `bg` values have no effect.
+
 ### Agent-friendly examples
 
 ```bash

@@ -39,6 +39,7 @@ import {
   type DiagramBlock,
   type RenderedImage,
 } from "../lib/markdown.js";
+import { parseDirectives } from "../lib/parse-directives.js";
 
 const DEFAULT_CONCURRENCY = 4;
 const INLINE_SIZE_CAP = 5120; // 5 KB in bytes
@@ -96,10 +97,12 @@ export function buildInlineUrl(
   baseUrl: string,
   source: string,
   theme: string | undefined,
+  bg?: string | undefined,
 ): string {
   const encoded = Buffer.from(source, "utf8").toString("base64url");
   const themeQuery = theme ? `&theme=${encodeURIComponent(theme)}` : "";
-  return `${baseUrl}/v1/beautify.svg?source=${encoded}${themeQuery}`;
+  const bgQuery = bg === "transparent" ? "&bg=transparent" : "";
+  return `${baseUrl}/v1/beautify.svg?source=${encoded}${themeQuery}${bgQuery}`;
 }
 
 /**
@@ -266,8 +269,12 @@ async function processInlineDoc(
       continue;
     }
 
+    const blockDirectives = parseDirectives(block.language, block.source);
+    const blockSource = blockDirectives.source;
+    const blockTheme = theme ?? blockDirectives.overrides.theme;
+    const blockBg = blockDirectives.overrides.bg;
     const hash = computeBlockHash(block);
-    const url = buildInlineUrl(baseUrl, block.source, theme);
+    const url = buildInlineUrl(baseUrl, blockSource, blockTheme, blockBg);
     const alt = altFromBlock(block, i);
 
     // Check if an up-to-date marker already exists (idempotency).
@@ -396,11 +403,16 @@ async function processSidecarDoc(
   const renderResults = await pMap(
     toRender,
     async (item) => {
+      const blockDirectives = parseDirectives(item.block.language, item.block.source);
+      const blockSource = blockDirectives.source;
+      const blockTheme = theme ?? blockDirectives.overrides.theme;
+      const blockBg = blockDirectives.overrides.bg;
       const result = await exportOne(client, {
-        source: item.block.source,
+        source: blockSource,
         sourceFormat: item.block.language,
         format: "svg",
-        ...(theme ? { theme } : {}),
+        ...(blockTheme ? { theme: blockTheme } : {}),
+        ...(blockBg === "transparent" ? { bg: blockBg } : {}),
       });
       if (!dryRun) {
         mkdirSync(assetsAbs, { recursive: true });

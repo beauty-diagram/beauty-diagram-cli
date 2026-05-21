@@ -6,6 +6,7 @@
 import { ApiClient } from "../lib/api-client.js";
 import { getStringFlag, parseArgs } from "../lib/args.js";
 import { resolveConfig } from "../lib/config.js";
+import { parseDirectives } from "../lib/parse-directives.js";
 import {
   exportOne,
   formatExportSummary,
@@ -42,15 +43,20 @@ export async function runExportCommand(argv: string[]): Promise<number> {
   const cfg = resolveConfig(getStringFlag(parsed, "api-key"), getStringFlag(parsed, "base-url"));
   const client = new ApiClient(cfg.baseUrl, cfg.apiKey);
 
-  const source = readSourceFromFileOrStdin(file);
+  const rawSource = readSourceFromFileOrStdin(file);
   const sourceFormat = inferFormatFromPath(file, getStringFlag(parsed, "source-format"));
+  const directives = parseDirectives(sourceFormat, rawSource);
+  const source = directives.source;
 
   const fmt = parseOutputFormat(getStringFlag(parsed, "format"));
   if (fmt === null) {
     process.stderr.write("error: --format must be 'svg' or 'png'.\n");
     return 1;
   }
-  const theme = getStringFlag(parsed, "theme");
+
+  // CLI flag wins, then directive, then undefined.
+  const theme = getStringFlag(parsed, "theme") ?? directives.overrides.theme;
+  const bg = getStringFlag(parsed, "bg") ?? directives.overrides.bg;
   const out = getStringFlag(parsed, "out");
 
   const quality = parseQuality(getStringFlag(parsed, "quality"));
@@ -67,6 +73,7 @@ export async function runExportCommand(argv: string[]): Promise<number> {
     sourceFormat,
     format: fmt,
     ...(theme ? { theme } : {}),
+    ...(bg === "transparent" ? { bg } : {}),
     ...(fmt === "png" && quality !== null ? { quality } : {}),
   });
 

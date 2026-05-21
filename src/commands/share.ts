@@ -4,6 +4,7 @@ import { ApiClient } from "../lib/api-client.js";
 import { getStringFlag, parseArgs } from "../lib/args.js";
 import { resolveConfig } from "../lib/config.js";
 import { inferFormatFromPath, readSourceFromFileOrStdin } from "../lib/io.js";
+import { parseDirectives } from "../lib/parse-directives.js";
 
 export type ShareResponse = {
   ok: true;
@@ -21,6 +22,7 @@ export interface RequestShareInput {
   title?: string;
   sourceFormat?: string;
   theme?: string;
+  bg?: string;
 }
 
 /**
@@ -32,12 +34,13 @@ export interface RequestShareInput {
  * the returned shareToken).
  */
 export async function requestShare(input: RequestShareInput): Promise<ShareResponse> {
-  const { client, sourceText, title, sourceFormat, theme } = input;
+  const { client, sourceText, title, sourceFormat, theme, bg } = input;
   return client.postJson<ShareResponse>("/v1/share", {
     source: sourceText,
     ...(sourceFormat ? { sourceFormat } : {}),
     ...(title ? { title } : {}),
     ...(theme ? { theme } : {}),
+    ...(bg === "transparent" ? { bg } : {}),
   });
 }
 
@@ -55,12 +58,17 @@ export async function runShareCommand(argv: string[]): Promise<number> {
   }
   const client = new ApiClient(cfg.baseUrl, cfg.apiKey);
 
-  const sourceText = readSourceFromFileOrStdin(file);
+  const rawSource = readSourceFromFileOrStdin(file);
   const sourceFormat = inferFormatFromPath(file, getStringFlag(parsed, "format"));
+  const directives = parseDirectives(sourceFormat, rawSource);
+  const sourceText = directives.source;
   const title = getStringFlag(parsed, "title");
-  const theme = getStringFlag(parsed, "theme");
 
-  const res = await requestShare({ client, sourceText, title, sourceFormat, theme });
+  // CLI flag wins, then directive, then undefined.
+  const theme = getStringFlag(parsed, "theme") ?? directives.overrides.theme;
+  const bg = getStringFlag(parsed, "bg") ?? directives.overrides.bg;
+
+  const res = await requestShare({ client, sourceText, title, sourceFormat, theme, bg });
 
   // Resolve the share URL relative to the configured base URL, then validate
   // it before printing. A compromised or misconfigured server could otherwise
