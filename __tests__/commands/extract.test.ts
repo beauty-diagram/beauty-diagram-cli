@@ -21,16 +21,22 @@ import os from "node:os";
 
 // Shared postRaw mock so sidecar tests can spy on calls.
 const mockPostRaw = vi.fn().mockResolvedValue({ body: "<svg>mock</svg>", headers: {} });
+// Shared postJson mock so share tests can spy and configure responses.
+const mockPostJson = vi.fn();
 
-// Mock the API client so sidecar tests never hit the network.
+// Mock the API client so sidecar / share tests never hit the network.
 // Must use a real class (not arrow fn) so `new ApiClient(...)` works.
 vi.mock("../../src/lib/api-client.js", () => {
   class ApiClient {
     postRaw: ReturnType<typeof vi.fn>;
     postBinary: ReturnType<typeof vi.fn>;
+    postJson: ReturnType<typeof vi.fn>;
+    getJson: ReturnType<typeof vi.fn>;
     constructor() {
       this.postRaw = mockPostRaw;
       this.postBinary = vi.fn().mockResolvedValue({ body: new Uint8Array(), headers: {} });
+      this.postJson = mockPostJson;
+      this.getJson = vi.fn();
     }
   }
   return {
@@ -298,6 +304,202 @@ describe("bd extract — sidecar mode (--assets-dir)", () => {
     const result = readFileSync(mdPath, "utf8");
     expect(result).toContain("<!-- bd:img hash=");
     expect(result).not.toContain("bd:inline-img");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Share mode — --share / --re-mint
+// ---------------------------------------------------------------------------
+
+describe("bd extract — share mode (--share)", () => {
+  let tmp: string;
+  let cacheTmp: string;
+  let configTmp: string;
+  let originalCacheEnv: string | undefined;
+  let originalApiKeyEnv: string | undefined;
+  let originalXdgEnv: string | undefined;
+
+  beforeEach(() => {
+    tmp = makeTmpDir();
+    cacheTmp = makeTmpDir();
+    configTmp = makeTmpDir();
+    originalCacheEnv = process.env.BD_SHARE_CACHE_FILE;
+    originalApiKeyEnv = process.env.BEAUTY_DIAGRAM_API_KEY;
+    originalXdgEnv = process.env.XDG_CONFIG_HOME;
+    process.env.BD_SHARE_CACHE_FILE = path.join(cacheTmp, "share-tokens.json");
+    // Isolate from any ~/.config/beauty-diagram/config.json the dev machine
+    // might have (which would silently leak a real API key into tests).
+    process.env.XDG_CONFIG_HOME = configTmp;
+    process.env.BEAUTY_DIAGRAM_API_KEY = "bd_live_test_key_abc";
+    mockPostJson.mockReset();
+  });
+
+  afterEach(() => {
+    rmSync(tmp, { recursive: true, force: true });
+    rmSync(cacheTmp, { recursive: true, force: true });
+    rmSync(configTmp, { recursive: true, force: true });
+    if (originalCacheEnv === undefined) delete process.env.BD_SHARE_CACHE_FILE;
+    else process.env.BD_SHARE_CACHE_FILE = originalCacheEnv;
+    if (originalApiKeyEnv === undefined) delete process.env.BEAUTY_DIAGRAM_API_KEY;
+    else process.env.BEAUTY_DIAGRAM_API_KEY = originalApiKeyEnv;
+    if (originalXdgEnv === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = originalXdgEnv;
+  });
+
+  function mockShareResponse(token: string) {
+    mockPostJson.mockResolvedValueOnce({
+      ok: true,
+      diagramId: "diag_" + token,
+      shareToken: token,
+      sharePath: `/s/${token}`,
+      shareUrl: `https://www.beauty-diagram.com/s/${token}`,
+      title: null,
+      diagramType: "flowchart",
+    });
+  }
+
+  it("rejects --share without an API key", async () => {
+    delete process.env.BEAUTY_DIAGRAM_API_KEY;
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    const code = await runExtractCommand([mdPath, "--share"]);
+    expect(code).toBe(1);
+    expect(mockPostJson).not.toHaveBeenCalled();
+  });
+
+  it("rejects --share + --assets-dir as mutually exclusive", async () => {
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    const code = await runExtractCommand([mdPath, "--share", "--assets-dir", "./img"]);
+    expect(code).toBe(1);
+    expect(mockPostJson).not.toHaveBeenCalled();
+  });
+
+  it("rejects --re-mint without --share", async () => {
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    const code = await runExtractCommand([mdPath, "--re-mint"]);
+    expect(code).toBe(1);
+    expect(mockPostJson).not.toHaveBeenCalled();
+  });
+
+  it("mints a share token and writes a share=true marker", async () => {
+    mockShareResponse("AbCdEf123456");
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    const code = await runExtractCommand([mdPath, "--share"]);
+    expect(code).toBe(0);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+
+    const result = readFileSync(mdPath, "utf8");
+    expect(result).toContain("<!-- bd:inline-img hash=");
+    expect(result).toContain("share=true -->");
+    expect(result).toContain("/v1/share/AbCdEf123456.svg");
+    expect(result).not.toContain("/v1/beautify.svg");
+  });
+
+  it("is idempotent — second run with same source does not POST again", async () => {
+    mockShareResponse("AbCdEf123456");
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    await runExtractCommand([mdPath, "--share"]);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+
+    const firstResult = readFileSync(mdPath, "utf8");
+
+    // Second run: marker is share=true with matching hash → no-op.
+    await runExtractCommand([mdPath, "--share"]);
+    expect(mockPostJson).toHaveBeenCalledTimes(1); // no new POST
+
+    const secondResult = readFileSync(mdPath, "utf8");
+    expect(secondResult).toBe(firstResult);
+  });
+
+  it("dedups within a single doc — two identical fences = one POST", async () => {
+    const DUP_MD = `# x
+
+\`\`\`mermaid
+graph TD
+A-->B
+\`\`\`
+
+\`\`\`mermaid
+graph TD
+A-->B
+\`\`\`
+`;
+    mockShareResponse("DupedT0ken12");
+    const mdPath = writeMd(tmp, "README.md", DUP_MD);
+    const code = await runExtractCommand([mdPath, "--share"]);
+    expect(code).toBe(0);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+
+    const result = readFileSync(mdPath, "utf8");
+    // Both fences embed the same share URL.
+    const occurrences = (result.match(/\/v1\/share\/DupedT0ken12\.svg/g) ?? []).length;
+    expect(occurrences).toBe(2);
+  });
+
+  it("--re-mint forces a fresh POST even when marker is current", async () => {
+    mockShareResponse("OldToken1234");
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    await runExtractCommand([mdPath, "--share"]);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+
+    // --re-mint: fresh token, ignore cache.
+    mockShareResponse("NewToken5678");
+    const code = await runExtractCommand([mdPath, "--share", "--re-mint"]);
+    expect(code).toBe(0);
+    expect(mockPostJson).toHaveBeenCalledTimes(2);
+
+    const result = readFileSync(mdPath, "utf8");
+    expect(result).toContain("/v1/share/NewToken5678.svg");
+    expect(result).not.toContain("/v1/share/OldToken1234.svg");
+  });
+
+  it("upgrades an anonymous inline marker to a share marker", async () => {
+    // Step 1: run without --share to produce anonymous markers.
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    await runExtractCommand([mdPath]);
+    const anonResult = readFileSync(mdPath, "utf8");
+    expect(anonResult).toContain("/v1/beautify.svg");
+    expect(anonResult).not.toContain("share=true");
+
+    // Step 2: re-run with --share → upgrade.
+    mockShareResponse("UpgradedAbCd");
+    const code = await runExtractCommand([mdPath, "--share"]);
+    expect(code).toBe(0);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+
+    const sharedResult = readFileSync(mdPath, "utf8");
+    expect(sharedResult).toContain("share=true -->");
+    expect(sharedResult).toContain("/v1/share/UpgradedAbCd.svg");
+    expect(sharedResult).not.toContain("/v1/beautify.svg");
+  });
+
+  it("dry-run does not write any changes", async () => {
+    mockShareResponse("DryRunT0kenZ");
+    const mdPath = writeMd(tmp, "README.md", SIMPLE_MD);
+    const before = readFileSync(mdPath, "utf8");
+    const code = await runExtractCommand([mdPath, "--share", "--dry-run"]);
+    expect(code).toBe(0);
+    const after = readFileSync(mdPath, "utf8");
+    expect(after).toBe(before);
+  });
+
+  it("skips empty fences without error", async () => {
+    const EMPTY_FENCE_MD = `# x
+
+\`\`\`mermaid
+\`\`\`
+
+\`\`\`mermaid
+graph TD
+A-->B
+\`\`\`
+`;
+    mockShareResponse("RealT0ken1234");
+    const mdPath = writeMd(tmp, "README.md", EMPTY_FENCE_MD);
+    const code = await runExtractCommand([mdPath, "--share"]);
+    expect(code).toBe(0);
+    expect(mockPostJson).toHaveBeenCalledTimes(1);
+    const result = readFileSync(mdPath, "utf8");
+    expect(result).toContain("/v1/share/RealT0ken1234.svg");
   });
 });
 

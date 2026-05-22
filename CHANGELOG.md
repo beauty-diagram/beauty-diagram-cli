@@ -2,6 +2,20 @@
 
 All notable changes to `@beauty-diagram/cli` are documented here.
 
+## [0.5.0] - 2026-05-22
+
+### New: `bd extract --share` watermark-free inline embed mode
+
+- `bd extract --share` mints a per-source share token via `POST /v1/share` for every fence in the input Markdown and embeds `/v1/share/<token>.svg` URLs instead of the anonymous `/v1/beautify.svg`. Owner-attributed renders are watermark-free for Pro and Premium plans.
+- Per-source local cache at `$XDG_CACHE_HOME/bd-cli/share-tokens.json` (Windows: `%LOCALAPPDATA%\bd\cache\share-tokens.json`) keyed by an owner-tagged hash. Re-running `bd extract --share` on unchanged markdown burns zero additional quota.
+- Identical fences within one file are deduplicated — a doc with three copies of the same source consumes one quota slot, not three.
+- New marker attribute `share=true` on `bd:inline-img` blocks distinguishes share-mode markers from anonymous markers. Re-running anonymous mode preserves share-mode markers (never downgrades).
+- New flag `--re-mint` (only valid with `--share`) forces every fence through a fresh `POST /v1/share` ignoring the local cache. Useful when a collaborator wants to take ownership of share tokens currently minted by another team member.
+- `--share` and `--assets-dir` are mutually exclusive — `--share` does inline URLs only, `--assets-dir` writes local SVG files.
+- `--share` requires an API key (`bd auth login` first); attempting without one exits 1 with a sign-up hint.
+
+Matches the per-page share-mode behavior already shipped in the Obsidian and VS Code plugins (`bd-share: true` front-matter / "Toggle share mode for this page" command). See `docs/architecture/share-mechanism.md` §5.3 in the main repo for the per-channel behavior table.
+
 ## [1.4.0] - 2026-05-05
 
 ### Breaking default change

@@ -3,9 +3,17 @@
 // `bd extract <markdown-files...>` — find Mermaid/PlantUML fenced blocks in
 // each Markdown file and either:
 //
-//   inline mode (default, no --assets-dir): inject a /v1/beautify.svg embed
-//   URL directly after each fence — no API calls, no files written, no quota.
-//   Anonymous endpoint → watermarked output.
+//   inline mode (default, no --assets-dir, no --share): inject a
+//   /v1/beautify.svg embed URL directly after each fence — no API calls,
+//   no files written, no quota. Anonymous endpoint → watermarked output.
+//
+//   share mode (--share, no --assets-dir): mint a per-source share token
+//   via POST /v1/share and inject a /v1/share/<token>.svg embed URL.
+//   Owner-attributed render → no watermark for pro/premium. Tokens are
+//   cached per (apiKey, source, theme, format) so re-running burns zero
+//   additional quota. Default behavior on re-run is to KEEP existing
+//   share URLs (so they survive multi-contributor commits); pass
+//   --re-mint to force every fence through a fresh POST /v1/share.
 //
 //   sidecar mode (--assets-dir <path>): render each block to a local SVG via
 //   /v1/export and inject a relative image reference. Plan-aware (pro/premium
@@ -16,17 +24,21 @@
 //   source produces identical URL → no diff. When source changes the old URL is
 //   replaced.
 //
+//   share: marker carries `share=true` + a content hash. Re-running with the
+//   same source and an existing share=true marker is a no-op. Source change
+//   re-mints (consumes one share quota).
+//
 //   sidecar: 8-char content hash in filename and marker; skip when both the
 //   file on disk and the marker are current.
 //
 // Inline size cap: blocks whose UTF-8 byte length exceeds 5 120 bytes are
-// skipped in inline mode (URL length limits). A warning is printed and the
-// exit code is set to 1.
+// skipped in inline mode (URL length limits). Share mode has NO size cap
+// — the source goes in a POST body, not the URL.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { homedir, platform } from "node:os";
-import { ApiClient } from "../lib/api-client.js";
+import { ApiClient, isApiError } from "../lib/api-client.js";
 import { getBoolFlag, getStringFlag, parseArgs } from "../lib/args.js";
 import { resolveConfig } from "../lib/config.js";
 import { pMap } from "../lib/concurrency.js";
@@ -40,6 +52,13 @@ import {
   type RenderedImage,
 } from "../lib/markdown.js";
 import { parseDirectives } from "../lib/parse-directives.js";
+import { requestShare } from "./share.js";
+import {
+  buildShareEmbedUrl,
+  getCachedShareToken,
+  parseShareEmbedUrl,
+  setCachedShareToken,
+} from "../lib/share-cache.js";
 
 const DEFAULT_CONCURRENCY = 4;
 const INLINE_SIZE_CAP = 5120; // 5 KB in bytes
@@ -123,27 +142,47 @@ export function parseInlineUrlSource(url: string): string | null {
 
 // ---------------------------------------------------------------------------
 // Inline marker helpers — the bd:inline-img marker pair for inline mode.
+//
+// Marker format (anonymous inline embed, default):
+//   <!-- bd:inline-img hash=<8-hex> -->
+//   ![alt](https://api.beauty-diagram.com/v1/beautify.svg?source=...)
+//   <!-- /bd:inline-img -->
+//
+// Marker format (share-mode embed, --share):
+//   <!-- bd:inline-img hash=<8-hex> share=true -->
+//   ![alt](https://api.beauty-diagram.com/v1/share/<12-base62>.svg)
+//   <!-- /bd:inline-img -->
+//
+// The `share=true` attribute lets the next run distinguish a share-mode
+// marker from an anonymous one without parsing the URL itself.
 // ---------------------------------------------------------------------------
 
-const INLINE_MARKER_RE = /^(\s*\n)?<!-- bd:inline-img hash=([0-9a-f]+) -->\n!\[.*?\]\(([^)]+)\)\n<!-- \/bd:inline-img -->\n?/;
+const INLINE_MARKER_RE_INNER = /^(\s*\n)?<!-- bd:inline-img hash=([0-9a-f]+)(\s+share=true)? -->\n!\[.*?\]\(([^)]+)\)\n<!-- \/bd:inline-img -->\n?/;
 
-function renderInlineMarker(hash: string, url: string, alt: string): string {
+function renderInlineMarker(
+  hash: string,
+  url: string,
+  alt: string,
+  isShare = false,
+): string {
   const safeAlt = alt.replace(/[\[\]]/g, "");
-  return `\n<!-- bd:inline-img hash=${hash} -->\n![${safeAlt}](${url})\n<!-- /bd:inline-img -->\n`;
+  const shareAttr = isShare ? " share=true" : "";
+  return `\n<!-- bd:inline-img hash=${hash}${shareAttr} -->\n![${safeAlt}](${url})\n<!-- /bd:inline-img -->\n`;
 }
 
 function findExistingInlineMarker(
   text: string,
   fromOffset: number,
-): { start: number; end: number; hash: string; url: string } | null {
+): { start: number; end: number; hash: string; url: string; isShare: boolean } | null {
   const tail = text.slice(fromOffset);
-  const m = /^(\s*\n)?<!-- bd:inline-img hash=([0-9a-f]+) -->\n!\[.*?\]\(([^)]+)\)\n<!-- \/bd:inline-img -->\n?/.exec(tail);
+  const m = INLINE_MARKER_RE_INNER.exec(tail);
   if (!m) return null;
   return {
     start: fromOffset,
     end: fromOffset + m[0].length,
     hash: m[2]!,
-    url: m[3]!,
+    url: m[4]!,
+    isShare: !!m[3],
   };
 }
 
@@ -474,6 +513,265 @@ async function processSidecarDoc(
 }
 
 // ---------------------------------------------------------------------------
+// Share-mode processing for a single document
+//
+// Walks each fence, decides whether to keep an existing share marker, reuse
+// a cached token, or mint a fresh share via POST /v1/share. Mints execute
+// in parallel (concurrency cap) with in-flight deduplication so multiple
+// identical fences in the same doc never burn more than one quota slot.
+// ---------------------------------------------------------------------------
+
+type ShareCtx = {
+  client: ApiClient;
+  apiKey: string;
+  reMint: boolean;
+  concurrency: number;
+};
+
+async function processShareDoc(
+  mdPath: string,
+  original: string,
+  baseUrl: string,
+  theme: string | undefined,
+  dryRun: boolean,
+  shareCtx: ShareCtx,
+): Promise<{ doc: ProcessedDoc; exitCode: number }> {
+  const blocks = parseDiagramBlocks(original);
+  if (blocks.length === 0) {
+    process.stderr.write(`${mdPath}: no diagram blocks found, skipping.\n`);
+    return { doc: { file: mdPath, rendered: 0, skipped: 0, cleaned: 0 }, exitCode: 0 };
+  }
+
+  let docExitCode = 0;
+  let rendered = 0;
+  let skipped = 0;
+
+  type ShareAction =
+    | { kind: "no-change" }
+    | { kind: "skip-empty"; lineNum: number }
+    | { kind: "skip-error"; lineNum: number; message: string }
+    | {
+        kind: "inject";
+        hash: string;
+        url: string;
+        alt: string;
+      }
+    | {
+        kind: "mint";
+        hash: string;
+        alt: string;
+        source: string;
+        format: "mermaid" | "plantuml";
+        themeOverride: string | undefined;
+      };
+
+  const plan: ShareAction[] = [];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    const blockDirectives = parseDirectives(block.language, block.source);
+    const blockSource = blockDirectives.source.trim();
+    const blockTheme = theme ?? blockDirectives.overrides.theme;
+    const hash = computeBlockHash(block);
+    const alt = altFromBlock(block, i);
+
+    // Skip empty source (matches Obsidian/VS Code plugin behavior).
+    if (!blockSource) {
+      const lineNum = original.slice(0, block.start).split("\n").length;
+      plan.push({ kind: "skip-empty", lineNum });
+      continue;
+    }
+
+    // Check existing marker: only keep when it's share=true AND hash matches
+    // AND not in --re-mint mode. Anonymous markers always get upgraded.
+    const existing = findExistingInlineMarker(original, block.end);
+    if (
+      existing
+      && existing.isShare
+      && existing.hash === hash
+      && !shareCtx.reMint
+      && parseShareEmbedUrl(existing.url) !== null
+    ) {
+      plan.push({ kind: "no-change" });
+      skipped++;
+      continue;
+    }
+
+    plan.push({
+      kind: "mint",
+      hash,
+      alt,
+      source: blockSource,
+      format: block.language,
+      themeOverride: blockTheme,
+    });
+  }
+
+  // Print empty-source warnings up front.
+  for (const action of plan) {
+    if (action.kind === "skip-empty") {
+      process.stderr.write(
+        `[bd extract] ${mdPath}:${action.lineNum}: empty fence, skipping.\n`,
+      );
+    }
+  }
+
+  // ---- Phase 2: execute mints in parallel with in-flight dedup ----
+  // Multiple identical (source, theme, format) blocks share a single
+  // POST /v1/share → at most one quota burn per unique fence per doc.
+  const mintIndices: number[] = plan
+    .map((a, i) => (a.kind === "mint" ? i : -1))
+    .filter((i) => i >= 0);
+
+  if (mintIndices.length > 0) {
+    const inFlight = new Map<string, Promise<string | null>>();
+
+    const mintToken = async (
+      source: string,
+      themeOverride: string | undefined,
+      format: "mermaid" | "plantuml",
+    ): Promise<string | null> => {
+      const key = `${format}\n${themeOverride ?? ""}\n${source}`;
+      const existingPromise = inFlight.get(key);
+      if (existingPromise) return existingPromise;
+
+      const promise = (async () => {
+        // Local cache first — no API call when we've already minted this
+        // (apiKey, source, theme, format) tuple in a previous invocation.
+        // --re-mint skips the cache lookup; in-flight dedup still applies
+        // so multiple identical fences in one --re-mint run share a single
+        // fresh token (just one new POST, not N).
+        if (!shareCtx.reMint) {
+          const cached = getCachedShareToken(
+            shareCtx.apiKey,
+            source,
+            themeOverride,
+            format,
+          );
+          if (cached) return cached;
+        }
+
+        try {
+          const res = await requestShare({
+            client: shareCtx.client,
+            sourceText: source,
+            sourceFormat: format,
+            theme: themeOverride,
+          });
+          setCachedShareToken(
+            shareCtx.apiKey,
+            source,
+            themeOverride,
+            format,
+            res.shareToken,
+          );
+          return res.shareToken;
+        } catch (err) {
+          // Plan-gating / quota errors surface here. We propagate via null
+          // and let the caller convert to a skip-error.
+          if (isApiError(err)) {
+            throw err;
+          }
+          throw err;
+        }
+      })();
+
+      inFlight.set(key, promise);
+      return promise;
+    };
+
+    await pMap(
+      mintIndices,
+      async (i) => {
+        const action = plan[i]!;
+        if (action.kind !== "mint") return;
+        const block = blocks[i]!;
+        try {
+          const token = await mintToken(
+            action.source,
+            action.themeOverride,
+            action.format,
+          );
+          if (!token) {
+            const lineNum = original.slice(0, block.start).split("\n").length;
+            plan[i] = {
+              kind: "skip-error",
+              lineNum,
+              message: "share endpoint returned no token",
+            };
+            docExitCode = 1;
+            return;
+          }
+          plan[i] = {
+            kind: "inject",
+            hash: action.hash,
+            url: buildShareEmbedUrl(baseUrl, token),
+            alt: action.alt,
+          };
+          rendered++;
+        } catch (err) {
+          const lineNum = original.slice(0, block.start).split("\n").length;
+          let message = (err as Error).message;
+          if (isApiError(err)) {
+            const apiErr = (err as Error & { apiError: { code: string; message: string } }).apiError;
+            message = `${apiErr.code}: ${apiErr.message}`;
+          }
+          plan[i] = { kind: "skip-error", lineNum, message };
+          docExitCode = 1;
+        }
+      },
+      { concurrency: shareCtx.concurrency, continueOnError: true },
+    );
+  }
+
+  // Print mint errors (after parallel work settles).
+  for (const action of plan) {
+    if (action.kind === "skip-error") {
+      process.stderr.write(
+        `[bd extract --share] ${mdPath}:${action.lineNum}: ${action.message}\n`,
+      );
+    }
+  }
+
+  // ---- Phase 3: apply mutations end-to-start so offsets don't drift ----
+  if (!dryRun) {
+    let out = original;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const action = plan[i]!;
+      if (action.kind !== "inject") continue;
+
+      const currentBlocks = parseDiagramBlocks(out);
+      if (i >= currentBlocks.length) continue;
+      const currentBlock = currentBlocks[i]!;
+      const after = currentBlock.end;
+
+      const existing = findExistingInlineMarker(out, after);
+      const inject = renderInlineMarker(action.hash, action.url, action.alt, true);
+
+      if (existing) {
+        out = out.slice(0, existing.start) + inject + out.slice(existing.end);
+      } else {
+        out = out.slice(0, after) + inject + out.slice(after);
+      }
+    }
+
+    if (out !== original) {
+      writeFileAtomic(mdPath, out);
+      process.stderr.write(`${mdPath}: updated.\n`);
+    } else {
+      process.stderr.write(`${mdPath}: unchanged.\n`);
+    }
+  } else {
+    process.stderr.write(`${mdPath}: dry-run, no files written.\n`);
+  }
+
+  return {
+    doc: { file: mdPath, rendered, skipped, cleaned: 0 },
+    exitCode: docExitCode,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Main command entrypoint
 // ---------------------------------------------------------------------------
 
@@ -489,17 +787,48 @@ export async function runExtractCommand(argv: string[]): Promise<number> {
   const rawAssetsDir = getStringFlag(parsed, "assets-dir");
   const dryRun = getBoolFlag(parsed, "dry-run");
   const cleanOrphans = getBoolFlag(parsed, "clean");
+  const shareMode = getBoolFlag(parsed, "share");
+  const reMint = getBoolFlag(parsed, "re-mint");
   const concurrency = parsePositiveInt(getStringFlag(parsed, "concurrency"), DEFAULT_CONCURRENCY);
   if (concurrency === null) {
     process.stderr.write("error: --concurrency must be a positive integer.\n");
     return 1;
   }
 
-  // Mode dispatch: absence of --assets-dir → inline; presence → sidecar.
-  const mode: "inline" | "sidecar" = rawAssetsDir !== undefined ? "sidecar" : "inline";
+  // Mode dispatch: --share trumps --assets-dir for the inline-share path.
+  // (Sidecar already supports watermark-free output via /v1/export with an
+  // API key; --share is for the inline embed flow.)
+  if (shareMode && rawAssetsDir !== undefined) {
+    process.stderr.write(
+      "error: --share and --assets-dir are mutually exclusive.\n" +
+      "  --share embeds /v1/share/<token>.svg URLs inline (no local files).\n" +
+      "  --assets-dir writes /v1/export SVG files locally (already watermark-free for pro/premium).\n",
+    );
+    return 1;
+  }
+  if (reMint && !shareMode) {
+    process.stderr.write(
+      "error: --re-mint requires --share.\n",
+    );
+    return 1;
+  }
+  if (shareMode && !cfg.apiKey) {
+    const signUpUrl = new URL("/auth/signup", cfg.baseUrl).toString();
+    process.stderr.write(
+      "error: `bd extract --share` requires an API key. Run `bd auth login` first.\n",
+    );
+    process.stderr.write(`  Sign up: ${signUpUrl}\n`);
+    return 1;
+  }
+
+  const mode: "inline" | "share" | "sidecar" = shareMode
+    ? "share"
+    : rawAssetsDir !== undefined
+      ? "sidecar"
+      : "inline";
   const assetsDir = rawAssetsDir ?? "assets"; // only used in sidecar mode
 
-  const client = mode === "sidecar"
+  const client = mode === "sidecar" || mode === "share"
     ? new ApiClient(cfg.baseUrl, cfg.apiKey)
     : null;
 
@@ -528,6 +857,22 @@ export async function runExtractCommand(argv: string[]): Promise<number> {
       docs.push(doc);
       if (docExit !== 0) exitCode = docExit;
       else anyInlineSuccess = true;
+    } else if (mode === "share") {
+      const { doc, exitCode: docExit } = await processShareDoc(
+        mdPath,
+        original,
+        cfg.baseUrl,
+        theme,
+        dryRun,
+        {
+          client: client!,
+          apiKey: cfg.apiKey!,
+          reMint,
+          concurrency,
+        },
+      );
+      docs.push(doc);
+      if (docExit !== 0) exitCode = docExit;
     } else {
       const { doc, exitCode: docExit } = await processSidecarDoc(
         mdPath,
@@ -547,7 +892,7 @@ export async function runExtractCommand(argv: string[]): Promise<number> {
   const totalRendered = docs.reduce((s, d) => s + d.rendered, 0);
   const totalSkipped = docs.reduce((s, d) => s + d.skipped, 0);
   const totalCleaned = docs.reduce((s, d) => s + d.cleaned, 0);
-  const modeLabel = mode === "inline" ? "inline" : "sidecar";
+  const modeLabel = mode;
   process.stderr.write(
     `\nbd extract (${modeLabel}): ${docs.length} doc(s), ${totalRendered} rendered, ${totalSkipped} cached${mode === "sidecar" && cleanOrphans ? `, ${totalCleaned} cleaned` : ""}.\n`,
   );

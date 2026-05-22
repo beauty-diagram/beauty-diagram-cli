@@ -53,7 +53,7 @@ bd themes
 bd beautify   flow.mmd [--theme modern] [--out flow.svg]
 bd export     flow.mmd [--theme modern] [--format svg|png] [--quality standard|high|max] [--out flow.svg]
 bd batch      <paths...>     [--out-dir DIR] [--format svg|png] [--concurrency N] [--stop-on-error]
-bd extract    <markdown...>  [--theme T] [--assets-dir DIR] [--concurrency N] [--dry-run] [--clean]
+bd extract    <markdown...>  [--theme T] [--share | --assets-dir DIR] [--re-mint] [--concurrency N] [--dry-run] [--clean]
 bd share      flow.mmd [--title "Release flow"] [--theme modern]
 bd embed-url  flow.mmd [--theme modern] [--share]
 bd ai generate "<prompt>" [--hint flowchart|sequence|...] [--out flow.mmd]
@@ -165,7 +165,54 @@ watermark regardless of plan or auth status — they use the anonymous endpoint.
 
 Size cap: blocks whose UTF-8 source exceeds **5 KB** are skipped in inline
 mode (URL length limits). `bd extract` prints a per-block warning and exits
-with code 1 for partial failures. Use `--assets-dir` for large blocks.
+with code 1 for partial failures. Use `--share` or `--assets-dir` for
+large blocks (share mode POSTs the source, no URL-length issue).
+
+### Share mode: watermark-free inline embeds (Pro/Premium)
+
+Pass `--share` to mint a per-source share token for every fence and embed
+`/v1/share/<token>.svg` URLs instead of anonymous `/v1/beautify.svg`.
+Owner-attributed renders are watermark-free for Pro and Premium plans.
+
+```bash
+bd extract docs/*.md --share
+bd extract README.md --share --re-mint    # force fresh tokens
+```
+
+Requires an API key (`bd auth login` first). Each unique fence source
+consumes one share quota slot the first time it's seen; subsequent
+runs of the same source pull from a local cache (`~/.cache/bd-cli/
+share-tokens.json`, per-owner namespace) and burn zero additional quota.
+
+Identical fences in the same file are deduplicated — a doc with three
+copies of the same `graph TD\nA-->B` block consumes one quota slot,
+not three.
+
+The injected block looks like:
+
+```
+<!-- bd:inline-img hash=a3f9c2b1 share=true -->
+![Diagram 1](https://api.beauty-diagram.com/v1/share/Xs4PqM2NkL8t.svg)
+<!-- /bd:inline-img -->
+```
+
+The `share=true` attribute lets re-runs distinguish a share-mode marker
+from an anonymous one. Re-running `bd extract --share` on a file that
+already has `share=true` markers and unchanged sources is a no-op
+(zero POSTs, zero diff). Re-running without `--share` on a file with
+share-mode markers KEEPS the share markers in place — anonymous mode
+never downgrades them.
+
+**Re-minting**: by default, `bd extract --share` keeps an existing
+`/v1/share/<token>.svg` URL as long as the source hasn't changed —
+even if the token was minted by another collaborator. This avoids
+chain-of-rewrites in multi-contributor PRs. Pass `--re-mint` if you
+want every fence to go through a fresh `POST /v1/share` with your own
+API key (consumes one quota slot per unique source).
+
+`--share` and `--assets-dir` are mutually exclusive: `--share` does
+inline embeds with no local files; `--assets-dir` writes local SVG
+files (and is already watermark-free for Pro/Premium via `/v1/export`).
 
 ### Sidecar mode: local SVG files (Pro/Premium get watermark-free output)
 
