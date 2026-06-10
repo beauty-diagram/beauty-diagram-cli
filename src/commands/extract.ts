@@ -51,7 +51,7 @@ import {
   type DiagramBlock,
   type RenderedImage,
 } from "../lib/markdown.js";
-import { parseDirectives } from "../lib/parse-directives.js";
+import { isExcluded, parseDirectives } from "../lib/parse-directives.js";
 import { requestShare } from "./share.js";
 import {
   buildShareEmbedUrl,
@@ -298,6 +298,17 @@ async function processInlineDoc(
 
   for (let i = 0; i < blockCount; i++) {
     const block = blocks[i]!;
+    const blockDirectives = parseDirectives(block.language, block.source);
+
+    // `bd:exclude` — the block opted out of Beauty Diagram. Leave the fence
+    // alone (no embed, no size warning). Checked before the size cap so an
+    // excluded oversized block doesn't emit a spurious warning + exit 1.
+    if (isExcluded(blockDirectives.overrides)) {
+      plan.push({ kind: "no-change" });
+      skipped++;
+      continue;
+    }
+
     const byteLen = Buffer.byteLength(block.source, "utf8");
 
     if (byteLen > INLINE_SIZE_CAP) {
@@ -308,7 +319,6 @@ async function processInlineDoc(
       continue;
     }
 
-    const blockDirectives = parseDirectives(block.language, block.source);
     const blockSource = blockDirectives.source;
     const blockTheme = theme ?? blockDirectives.overrides.theme;
     const blockBg = blockDirectives.overrides.bg;
@@ -429,10 +439,13 @@ async function processSidecarDoc(
     const alt = altFromBlock(block, index);
     const upToDate = existsSync(imageAbs)
       && hasMarkerAfter(original, block.end, hash);
-    return { block, hash, filename, imageRel, imageAbs, alt, upToDate };
+    // `bd:exclude` — no asset rendered, no marker injected; the block's
+    // stale asset (if any) is treated as an orphan by --clean.
+    const excluded = isExcluded(parseDirectives(block.language, block.source).overrides);
+    return { block, hash, filename, imageRel, imageAbs, alt, upToDate, excluded };
   });
 
-  const toRender = blockPlan.filter((p) => !p.upToDate);
+  const toRender = blockPlan.filter((p) => !p.upToDate && !p.excluded);
   process.stderr.write(
     `${mdPath}: ${blocks.length} block(s), ${toRender.length} to render, ${blockPlan.length - toRender.length} cached.\n`,
   );
@@ -475,12 +488,18 @@ async function processSidecarDoc(
   }
   void renderResults;
 
-  const renders: RenderedImage[] = blockPlan.map((p) => ({
-    block: p.block,
-    hash: p.hash,
-    imagePath: ensureRelativePrefix(p.imageRel),
-    alt: p.alt,
-  }));
+  // Excluded blocks become positional holes (null) so later renders stay
+  // aligned with their blocks in applyImageMarkers's index pairing.
+  const renders: (RenderedImage | null)[] = blockPlan.map((p) =>
+    p.excluded
+      ? null
+      : {
+          block: p.block,
+          hash: p.hash,
+          imagePath: ensureRelativePrefix(p.imageRel),
+          alt: p.alt,
+        },
+  );
 
   const updated = applyImageMarkers(original, renders);
 
@@ -494,7 +513,12 @@ async function processSidecarDoc(
       );
       return { doc: { file: mdPath, rendered: 0, skipped: 0, cleaned: 0 }, exitCode: 1 };
     }
-    cleaned = removeOrphanAssets(assetsAbs, docSlug, blockPlan.map((p) => p.filename), dryRun);
+    cleaned = removeOrphanAssets(
+      assetsAbs,
+      docSlug,
+      blockPlan.filter((p) => !p.excluded).map((p) => p.filename),
+      dryRun,
+    );
   }
 
   if (dryRun) {
@@ -574,6 +598,13 @@ async function processShareDoc(
     const blockTheme = theme ?? blockDirectives.overrides.theme;
     const hash = computeBlockHash(block);
     const alt = altFromBlock(block, i);
+
+    // `bd:exclude` — the block opted out of Beauty Diagram. No share token
+    // minted, no embed injected; the fence stays as-is.
+    if (isExcluded(blockDirectives.overrides)) {
+      plan.push({ kind: "no-change" });
+      continue;
+    }
 
     // Skip empty source (matches Obsidian/VS Code plugin behavior).
     if (!blockSource) {

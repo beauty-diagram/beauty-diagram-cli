@@ -1,7 +1,7 @@
 // __tests__/parse-directives.test.ts
 
 import { describe, it, expect } from "vitest";
-import { parseDirectives } from "../src/lib/parse-directives.js";
+import { isExcluded, parseDirectives } from "../src/lib/parse-directives.js";
 
 describe("parseDirectives — mermaid", () => {
   it("returns empty overrides and original source when no directive line", () => {
@@ -115,5 +115,34 @@ describe("parseDirectives — value formats", () => {
     const source = "%% bd:theme=classic-dark\nflowchart LR\n";
     const result = parseDirectives("mermaid", source);
     expect(result.overrides.theme).toBe("classic-dark");
+  });
+});
+
+describe("bd:exclude", () => {
+  it("parses bare bd:exclude as true (mermaid)", () => {
+    const r = parseDirectives("mermaid", "%% bd:exclude\nflowchart LR\n  A --> B\n");
+    expect(r.overrides).toEqual({ exclude: "true" });
+    expect(r.source).toBe("flowchart LR\n  A --> B\n");
+    expect(isExcluded(r.overrides)).toBe(true);
+  });
+
+  it("parses bare bd:exclude as true (plantuml)", () => {
+    const r = parseDirectives("plantuml", "' bd:exclude\n@startuml\nA --> B\n@enduml\n");
+    expect(isExcluded(r.overrides)).toBe(true);
+  });
+
+  it("bd:exclude=false is not excluded", () => {
+    const r = parseDirectives("mermaid", "%% bd:exclude=false\nflowchart LR\n");
+    expect(isExcluded(r.overrides)).toBe(false);
+  });
+
+  it("absent exclude is not excluded", () => {
+    expect(isExcluded(parseDirectives("mermaid", "flowchart LR\n").overrides)).toBe(false);
+  });
+
+  it("combines with theme directive", () => {
+    const r = parseDirectives("mermaid", "%% bd:theme=memphis\n%% bd:exclude\nflowchart LR\n");
+    expect(r.overrides).toEqual({ theme: "memphis", exclude: "true" });
+    expect(isExcluded(r.overrides)).toBe(true);
   });
 });

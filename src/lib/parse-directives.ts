@@ -38,9 +38,10 @@ export function parseDirectives(sourceFormat: SourceFormat, source: string): Par
   const marker = MARKERS[sourceFormat];
   const escaped = escapeMarker(marker);
   // Directive pattern: optional leading whitespace, then the marker, optional
-  // whitespace, then `bd:KEY=VALUE`, optional trailing whitespace.
-  // KEY: word chars; VALUE: word chars and hyphens.
-  const pattern = new RegExp(`^\\s*${escaped}\\s+bd:(\\w+)=([\\w-]+)\\s*$`);
+  // whitespace, then `bd:KEY[=VALUE]`, optional trailing whitespace.
+  // KEY: word chars; VALUE: word chars and hyphens. The value is optional —
+  // bare boolean directives like `%% bd:exclude` parse with value "true".
+  const pattern = new RegExp(`^\\s*${escaped}\\s+bd:(\\w+)(?:=([\\w-]+))?\\s*$`);
 
   const lines = source.split("\n");
   const overrides: Record<string, string> = {};
@@ -57,9 +58,17 @@ export function parseDirectives(sourceFormat: SourceFormat, source: string): Par
       bodyStart = i;
       break;
     }
-    overrides[m[1]!.toLowerCase()] = m[2]!;
+    // Valueless form (`bd:exclude`) parses as boolean true.
+    overrides[m[1]!.toLowerCase()] = m[2] ?? "true";
     bodyStart = i + 1;
   }
 
   return { overrides, source: lines.slice(bodyStart).join("\n") };
+}
+
+/** Whether the block opted out of Beauty Diagram rendering entirely
+ *  (`bd:exclude` / `bd:exclude=true`). Excluded blocks are skipped by
+ *  `bd extract` — no embed URL is injected, the fence stays as-is. */
+export function isExcluded(overrides: Record<string, string>): boolean {
+  return overrides.exclude !== undefined && overrides.exclude !== "false";
 }

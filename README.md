@@ -95,7 +95,7 @@ $ bd beautify flow.mmd --theme=modern
 # renders with theme=modern (overrides %% bd:theme=classic in source)
 ```
 
-Supported keys: `theme`, `bg`. For PlantUML, use `' bd:KEY=VALUE` instead.
+Supported keys: `theme`, `bg`, `exclude`. For PlantUML, use `' bd:KEY=VALUE` instead. `%% bd:exclude` (no value needed) opts the block out of Beauty Diagram entirely — `bd extract` skips it (no embed URL, no sidecar asset).
 
 Directive syntax rules:
 - One directive per line, at the very start of the file.

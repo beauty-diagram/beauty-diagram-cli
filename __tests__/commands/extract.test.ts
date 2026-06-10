@@ -518,3 +518,47 @@ describe("readBdState / writeBdState (mocked)", () => {
     expect(() => writeBdState({ extractInlineHintShown: true })).not.toThrow();
   });
 });
+
+describe("bd extract — bd:exclude", () => {
+  let tmp: string;
+  beforeEach(() => { tmp = makeTmpDir(); });
+  afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
+
+  const EXCLUDED_MD = [
+    "# Doc",
+    "",
+    "```mermaid",
+    "%% bd:exclude",
+    "graph TD",
+    "A-->B",
+    "```",
+    "",
+    "```mermaid",
+    "graph TD",
+    "C-->D",
+    "```",
+    "",
+  ].join("\n");
+
+  it("inline mode: skips excluded fences, injects the rest", async () => {
+    const mdPath = writeMd(tmp, "README.md", EXCLUDED_MD);
+    const code = await runExtractCommand([mdPath, "--base-url", "https://api.beauty-diagram.com"]);
+    expect(code).toBe(0);
+
+    const result = readFileSync(mdPath, "utf8");
+    // Exactly one marker — for the non-excluded fence
+    expect(result.match(/<!-- bd:inline-img/g)).toHaveLength(1);
+    // The excluded fence is untouched (no marker between it and the next fence)
+    expect(result).not.toMatch(/A-->B[\s\S]*?bd:inline-img[\s\S]*?C-->D/);
+  });
+
+  it("inline mode: excluded oversized block emits no size warning and exits 0", async () => {
+    const big = "A --> B\n".repeat(800); // > 5 KB
+    const md = "```mermaid\n%% bd:exclude\n" + big + "```\n";
+    const mdPath = writeMd(tmp, "README.md", md);
+    const code = await runExtractCommand([mdPath, "--base-url", "https://api.beauty-diagram.com"]);
+    expect(code).toBe(0);
+    const result = readFileSync(mdPath, "utf8");
+    expect(result).not.toContain("bd:inline-img");
+  });
+});

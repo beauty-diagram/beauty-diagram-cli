@@ -87,17 +87,20 @@ export function computeBlockHash(input: { language: DiagramLanguage; source: str
   return h.digest("hex").slice(0, 8);
 }
 
-export function applyImageMarkers(text: string, renders: readonly RenderedImage[]): string {
+export function applyImageMarkers(text: string, renders: readonly (RenderedImage | null)[]): string {
   // Re-parse blocks against the *current* text so we use up-to-date byte
   // offsets. The caller's `renders` may have been derived from an earlier
   // version of the text (e.g. a re-run on already-injected output), in which
   // case their `block.end` values are stale. Fenced blocks are not introduced
   // by our HTML-comment marker, so the count and order are preserved across
   // runs and we can pair renders to current blocks positionally.
+  // A `null` entry is a positional hole (e.g. a `bd:exclude` block): it keeps
+  // later renders aligned with their blocks but receives no marker itself.
   let out = text;
   const current = parseDiagramBlocks(text);
   const indexed = renders
     .map((r, originalIndex) => ({ r, originalIndex }))
+    .filter((e): e is { r: RenderedImage; originalIndex: number } => e.r !== null)
     .filter(({ originalIndex }) => originalIndex < current.length)
     // Walk renders from the END of the document so insertions don't shift the
     // offsets of earlier blocks.
