@@ -2,6 +2,13 @@
 
 All notable changes to `@beauty-diagram/cli` are documented here.
 
+## [0.5.1] - 2026-06-10
+
+### New: `bd:exclude` directive
+
+- `%% bd:exclude` (mermaid) / `' bd:exclude` (plantuml) opts a block out of Beauty Diagram entirely. `bd extract` leaves the fence untouched in all three modes: inline (no embed URL, no size-cap warning), `--assets-dir` sidecar (no asset rendered; stale assets become `--clean` orphans), and `--share` (no token minted).
+- Directive grammar now accepts a valueless form: `bd:KEY` parses as `KEY=true`.
+
 ## [0.5.0] - 2026-05-22
 
 ### New: `bd extract --share` watermark-free inline embed mode
