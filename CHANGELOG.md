@@ -2,6 +2,12 @@
 
 All notable changes to `@beauty-diagram/cli` are documented here.
 
+## [0.5.2] - 2026-06-16
+
+### Fixed: `bd:bg` now forwards white / dark / transparent (was transparent-only)
+
+- `%% bd:bg=<value>` previously dropped everything except `transparent` before reaching the API. The CLI now forwards whatever `bg` you set — `theme` / `white` / `dark` / `transparent` — and the server validates (unknown values fall back to `theme`). Applies to `bd beautify`, `bd export`, `bd share`, and `bd extract` (inline + sidecar embeds).
+
 ## [0.5.1] - 2026-06-10
 
 ### New: `bd:exclude` directive

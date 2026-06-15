@@ -1,0 +1,36 @@
+name: Release
+
+# Mirrors the plugin repos: pushing a version tag publishes a GitHub Release
+# whose notes are the matching CHANGELOG.md section. The actual package publish
+# (npm) stays a manual step — this only creates the public Release entry so the
+# repo's Releases page stays in sync with the tags.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract the CHANGELOG section for this tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { capture = 1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            printf "Release %s. See CHANGELOG.md for details.\n" "$GITHUB_REF_NAME" > release-notes.md
+          fi
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
