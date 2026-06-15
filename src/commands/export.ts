@@ -73,7 +73,7 @@ export async function runExportCommand(argv: string[]): Promise<number> {
     sourceFormat,
     format: fmt,
     ...(theme ? { theme } : {}),
-    ...(bg === "transparent" ? { bg } : {}),
+    ...(bg ? { bg } : {}),
     ...(fmt === "png" && quality !== null ? { quality } : {}),
   });
 

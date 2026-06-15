@@ -102,7 +102,7 @@ Directive syntax rules:
 - Blank lines between directives are tolerated.
 - The first non-directive, non-blank line ends the directive block.
 - Unknown keys are silently ignored (forward-compatible).
-- `bg=transparent` maps to a transparent-background render; other `bg` values have no effect.
+- `bg` accepts `theme` (default), `white`, `dark` (canvas ink is hue-lifted so edges and labels stay legible), or `transparent`. Unknown values fall back to `theme`.
 
 ### Agent-friendly examples
 

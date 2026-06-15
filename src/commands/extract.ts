@@ -120,7 +120,7 @@ export function buildInlineUrl(
 ): string {
   const encoded = Buffer.from(source, "utf8").toString("base64url");
   const themeQuery = theme ? `&theme=${encodeURIComponent(theme)}` : "";
-  const bgQuery = bg === "transparent" ? "&bg=transparent" : "";
+  const bgQuery = bg ? `&bg=${encodeURIComponent(bg)}` : "";
   return `${baseUrl}/v1/beautify.svg?source=${encoded}${themeQuery}${bgQuery}`;
 }
 
@@ -464,7 +464,7 @@ async function processSidecarDoc(
         sourceFormat: item.block.language,
         format: "svg",
         ...(blockTheme ? { theme: blockTheme } : {}),
-        ...(blockBg === "transparent" ? { bg: blockBg } : {}),
+        ...(blockBg ? { bg: blockBg } : {}),
       });
       if (!dryRun) {
         mkdirSync(assetsAbs, { recursive: true });

@@ -40,7 +40,7 @@ export async function requestShare(input: RequestShareInput): Promise<ShareRespo
     ...(sourceFormat ? { sourceFormat } : {}),
     ...(title ? { title } : {}),
     ...(theme ? { theme } : {}),
-    ...(bg === "transparent" ? { bg } : {}),
+    ...(bg ? { bg } : {}),
   });
 }
 

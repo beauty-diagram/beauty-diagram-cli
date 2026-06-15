@@ -22,6 +22,18 @@ describe("buildExportRequest", () => {
     expect(body).toMatchObject({ theme: "neon" });
   });
 
+  it("forwards any bg the user set — white / dark / transparent, not only transparent", () => {
+    for (const bg of ["white", "dark", "transparent", "theme"] as const) {
+      expect(
+        buildExportRequest({ source: "x", sourceFormat: "mermaid", format: "svg", bg }),
+      ).toMatchObject({ bg });
+    }
+    // unset → no bg key, so the server applies its own default
+    expect(
+      buildExportRequest({ source: "x", sourceFormat: "mermaid", format: "svg" }),
+    ).not.toHaveProperty("bg");
+  });
+
   it("maps quality to scale only when format is png", () => {
     const standard = buildExportRequest({
       source: "x", sourceFormat: "mermaid", format: "png", quality: "standard",

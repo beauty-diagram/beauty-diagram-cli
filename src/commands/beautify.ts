@@ -38,14 +38,15 @@ export async function runBeautifyCommand(argv: string[]): Promise<number> {
   // CLI flag wins, then directive, then undefined (server uses default).
   const theme = getStringFlag(parsed, "theme") ?? directives.overrides.theme;
   const bg = getStringFlag(parsed, "bg") ?? directives.overrides.bg;
-  const bgQueryParam = bg === "transparent" ? "&bg=transparent" : "";
-  void bgQueryParam; // bg is forwarded via request body for beautify endpoint
 
   const res = await client.postJson<BeautifyResponse>("/v1/beautify", {
     source,
     sourceFormat,
     ...(theme ? { theme } : {}),
-    ...(bg === "transparent" ? { bg } : {}),
+    // Forward any bg the user set (theme / white / dark / transparent). The
+    // server validates and falls back to `theme` for unknown values, so the CLI
+    // stays forward-compatible with future background tokens.
+    ...(bg ? { bg } : {}),
   });
 
   writeOutput(res.svg, out);
