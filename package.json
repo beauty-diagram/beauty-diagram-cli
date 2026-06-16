@@ -1,8 +1,33 @@
 {
   "name": "@beauty-diagram/cli",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": false,
   "description": "Beauty Diagram CLI — beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
+  "keywords": [
+    "mermaid",
+    "plantuml",
+    "diagram",
+    "diagrams",
+    "diagram-as-code",
+    "mermaid-cli",
+    "mermaid-to-svg",
+    "mermaid-to-png",
+    "diagram-beautifier",
+    "flowchart",
+    "sequence-diagram",
+    "svg",
+    "png",
+    "drawio",
+    "cli"
+  ],
+  "homepage": "https://www.beauty-diagram.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beauty-diagram/beauty-diagram-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/beauty-diagram/beauty-diagram-cli/issues"
+  },
   "license": "Apache-2.0",
   "bin": {
     "bd": "dist/index.js"

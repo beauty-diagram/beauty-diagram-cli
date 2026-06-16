@@ -2,6 +2,12 @@
 
 All notable changes to `@beauty-diagram/cli` are documented here.
 
+## [0.5.3] - 2026-06-16
+
+### Changed: npm package metadata (discoverability + homepage link)
+
+- Added `keywords`, `homepage` (`https://www.beauty-diagram.com`), `repository`, and `bugs` to `package.json`. No runtime or behaviour change — this improves npm search ranking for terms like `mermaid` / `diagram-as-code` and surfaces a homepage + repository link on the npmjs.com package page (a dofollow-equivalent link from a high-authority domain).
+
 ## [0.5.2] - 2026-06-16
 
 ### Fixed: `bd:bg` now forwards white / dark / transparent (was transparent-only)
