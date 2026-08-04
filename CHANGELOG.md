@@ -2,6 +2,16 @@
 
 All notable changes to `@beauty-diagram/cli` are documented here.
 
+## [0.5.4] - 2026-08-04
+
+### Chores
+
+- **release**: drive releases through npm version
+
+### Other
+
+- Raise inline embed cap to 10 KB and add the missing bd embed-url guard
+
 ## [0.5.3] - 2026-06-16
 
 ### Changed: npm package metadata (discoverability + homepage link)

@@ -1,8 +1,8 @@
 {
   "name": "@beauty-diagram/cli",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": false,
-  "description": "Beauty Diagram CLI \u2014 beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
+  "description": "Beauty Diagram CLI — beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
   "keywords": [
     "mermaid",
     "plantuml",
