@@ -97,8 +97,8 @@ A->B
 \`\`\`
 `;
 
-// A source string that exceeds 5 KB when UTF-8 encoded.
-const LARGE_SOURCE = "graph TD\n" + "A-->B\n".repeat(1000); // well over 5 KB
+// A source string that exceeds the inline cap when UTF-8 encoded.
+const LARGE_SOURCE = "graph TD\n" + "A-->B\n".repeat(2000); // ~12 KB, well over the cap
 
 const LARGE_MD = `# Big
 
@@ -229,15 +229,15 @@ describe("bd extract — inline mode (default)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 5 KB cap — inline mode
+// Inline-mode size cap
 // ---------------------------------------------------------------------------
 
-describe("bd extract — 5 KB block cap (inline mode)", () => {
+describe("bd extract — inline-mode block size cap", () => {
   let tmp: string;
   beforeEach(() => { tmp = makeTmpDir(); });
   afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
-  it("skips blocks > 5 KB and exits with code 1", async () => {
+  it("skips blocks over the cap and exits with code 1", async () => {
     const mdPath = writeMd(tmp, "README.md", LARGE_MD);
     const code = await runExtractCommand([mdPath, "--base-url", "https://api.beauty-diagram.com"]);
     expect(code).toBe(1);
@@ -553,7 +553,7 @@ describe("bd extract — bd:exclude", () => {
   });
 
   it("inline mode: excluded oversized block emits no size warning and exits 0", async () => {
-    const big = "A --> B\n".repeat(800); // > 5 KB
+    const big = "A --> B\n".repeat(1600); // ~12.8 KB, over the cap
     const md = "```mermaid\n%% bd:exclude\n" + big + "```\n";
     const mdPath = writeMd(tmp, "README.md", md);
     const code = await runExtractCommand([mdPath, "--base-url", "https://api.beauty-diagram.com"]);

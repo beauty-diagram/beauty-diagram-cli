@@ -59,9 +59,14 @@ import {
   parseShareEmbedUrl,
   setCachedShareToken,
 } from "../lib/share-cache.js";
+import {
+  INLINE_SIZE_CAP,
+  INLINE_SIZE_CAP_LABEL,
+  formatKb,
+} from "../lib/inline-cap.js";
 
 const DEFAULT_CONCURRENCY = 4;
-const INLINE_SIZE_CAP = 5120; // 5 KB in bytes
+
 
 // ---------------------------------------------------------------------------
 // State file — tracks one-time hints shown to the user.
@@ -342,9 +347,9 @@ async function processInlineDoc(
   for (let i = 0; i < blockCount; i++) {
     const action = plan[i]!;
     if (action.kind === "skip-size") {
-      const kb = (action.byteLen / 1024).toFixed(1);
+      const kb = formatKb(action.byteLen);
       process.stderr.write(
-        `[bd extract] Block at ${mdPath}:${action.lineNum} (${kb} KB) exceeds 5 KB inline embed limit.\n` +
+        `[bd extract] Block at ${mdPath}:${action.lineNum} (${kb}) exceeds the ${INLINE_SIZE_CAP_LABEL} inline embed limit.\n` +
         `  Skipped — to render this block:\n` +
         `    1. Use --assets-dir ./img to write local SVG instead, OR\n` +
         `    2. Manually save with \`bd share\` and reference the URL.\n`,

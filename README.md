@@ -163,7 +163,7 @@ The injected block looks like:
 Watermark policy: inline embed URLs always carry a "Powered by Beauty Diagram"
 watermark regardless of plan or auth status — they use the anonymous endpoint.
 
-Size cap: blocks whose UTF-8 source exceeds **5 KB** are skipped in inline
+Size cap: blocks whose UTF-8 source exceeds **10 KB** are skipped in inline
 mode (URL length limits). `bd extract` prints a per-block warning and exits
 with code 1 for partial failures. Use `--share` or `--assets-dir` for
 large blocks (share mode POSTs the source, no URL-length issue).
