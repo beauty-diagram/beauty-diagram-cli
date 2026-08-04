@@ -2,7 +2,7 @@
   "name": "@beauty-diagram/cli",
   "version": "0.5.3",
   "private": false,
-  "description": "Beauty Diagram CLI — beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
+  "description": "Beauty Diagram CLI \u2014 beautify, export, and share Mermaid / PlantUML diagrams from the command line.",
   "keywords": [
     "mermaid",
     "plantuml",
@@ -42,6 +42,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "preversion": "npm test && npm run build",
+    "version": "node scripts/update-changelog.mjs && git add package.json CHANGELOG.md",
+    "postversion": "node scripts/postversion-hint.mjs",
     "prepublishOnly": "rm -rf dist && tsc -p tsconfig.json"
   },
   "engines": {
